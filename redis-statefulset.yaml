@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: redis
+spec:
+  serviceName: redis-headless  # 對應上述 Headless Service
+  replicas: 3
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      # 初始化容器：根據 Pod 序號決定使用 master 或 replica 配置
+      initContainers:
+      - name: init-redis
+        image: redis:6.2-alpine
+        command: ["sh", "-c"]
+        args:
+          - |
+            ordinal=$(hostname | sed 's/.*-\([0-9]\+\)$/\1/')
+            if [ "$ordinal" = "0" ]; then
+              echo "This is master (ordinal 0), copying master.conf"
+              cp /config-source/master.conf /redis-conf/redis.conf
+            else
+              echo "This is replica (ordinal $ordinal), copying replica.conf"
+              cp /config-source/replica.conf /redis-conf/redis.conf
+            fi
+        volumeMounts:
+        - name: configmap
+          mountPath: /config-source      # 挂載 ConfigMap 中的所有設定檔
+        - name: conf
+          mountPath: /redis-conf         # 空卷，將放置 redis.conf
+      # 主容器：執行 Redis
+      containers:
+      - name: redis
+        image: redis:6.2-alpine
+        command: ["redis-server"]
+        args: ["/redis-conf/redis.conf"]  # 使用 Init 容器準備的 redis.conf 啟動
+        ports:
+        - name: redis
+          containerPort: 6379
+        volumeMounts:
+        - name: conf
+          mountPath: /redis-conf        # 與 Init Container 共享配置卷
+        - name: data
+          mountPath: /data              # 資料存放目錄
+        # 健康檢查：確保 Pod 就緒和存活狀態
+        readinessProbe:
+          tcpSocket:
+            port: 6379
+          initialDelaySeconds: 5
+          periodSeconds: 5
+        livenessProbe:
+          tcpSocket:
+            port: 6379
+          initialDelaySeconds: 15
+          periodSeconds: 10
+      # 定義卷
+      volumes:
+      - name: configmap
+        configMap:
+          name: redis-config            # 來源 ConfigMap，其中含 master.conf 和 replica.conf
+      - name: conf
+        emptyDir: {}                    # 空卷，用於儲存 redis.conf（Init 與主容器共用）
+      - name: data
+        emptyDir: {}                    # 資料空卷（不持久化；可改用 PVC）

@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: redis-config
+  namespace: redis
+data:
+  master.conf: |+
+    bind 0.0.0.0
+    protected-mode no
+    port 6379
+    # 關閉 RDB/AOF 持久化（可選，如需持久化可改為 yes）
+    appendonly no
+    # 其它 Redis 預設參數省略...
+  replica.conf: |+
+    bind 0.0.0.0
+    protected-mode no
+    port 6379
+    # 設定本節點為 replica，指向 master 節點服務位址
+    replicaof redis-0.redis-headless 6379
